@@ -1,0 +1,85 @@
+# Coolify demo
+
+A Coolify demo that runs in the visitor's browser. It uses
+[unkernel](https://github.com/pithings/unkernel) (Linux compiled to
+WebAssembly, with an emulated AArch64 CPU) to boot an Alpine image that runs
+Coolify, PHP-FPM, nginx, PostgreSQL and Redis. No server runs Coolify, and
+no Docker runs in the guest.
+
+## Build the image
+
+```sh
+./build.sh
+```
+
+Needs Docker that runs `linux/arm64` images (native on Apple silicon),
+`curl`, `shasum` and `python3`. All inputs are pinned in `pins.sh`.
+
+The output is `dist/`:
+
+| File | What |
+| --- | --- |
+| `unkernel.wasm` | The kernel bundle of the pinned unkernel release, unchanged |
+| `coolify.erofs` | The root file system (read-only erofs image, label `kwroot`, about 75 MiB) |
+| `distros.json` | The index of the images. It has one distro: `coolify` |
+
+| Step | What it does |
+| --- | --- |
+| `fetch` | Downloads `unkernel.wasm`, `distros.json` and `alpine.erofs` of the unkernel release, and checks their SHA-256 |
+| `base` | Extracts `alpine.erofs` (with owners and modes) into the Docker image `coolify-demo/base` |
+| `rootfs` | Builds `image/Dockerfile` on that base: installs the packages, copies Coolify's app tree from the official image, and runs `image/setup.sh` (database, migrations, `ProductionSeeder`, `artisan optimize`) |
+| `image` | Exports the container file system, writes `coolify.erofs` with `mkfs.erofs`, adds unkernel's distro header and writes `distros.json` (`tools/kwdistro.py`) |
+
+Run one step with `./build.sh STEP`.
+
+In the guest, busybox init starts `postgres`, `redis`, `php-fpm`, `nginx`
+(port 8000) and `horizon` (the queue worker) through
+`/usr/lib/coolify-demo/service`, and starts them again when they stop. Their
+logs are in `/var/log/coolify-demo/`.
+
+Demo login: `demo@example.com` / `Coolify-Demo-1` (`image/rootfs/var/www/html/.env`).
+
+## Test with the unkernel CLI
+
+Needs the unkernel source in `./unkernel` (see below):
+
+```sh
+node unkernel/js/cli.ts --kernel dist/unkernel.wasm --distro dist/coolify.erofs \
+  --mem 2048 --forward 18000:8000
+curl -I http://localhost:18000/login
+```
+
+## The web server
+
+`page/Dockerfile` builds unkernel's page (`web/` of `UNKERNEL_COMMIT`) with
+the files in `dist/`, and runs the page's own Node server on port 3000. The
+server sends the cross-origin isolation headers that the page needs and
+answers Range requests: the guest reads `coolify.erofs` on demand, not all at
+once.
+
+```sh
+git clone https://github.com/pithings/unkernel.git unkernel
+git -C unkernel checkout "$(. ./pins.sh; echo "$UNKERNEL_COMMIT")"
+./build.sh
+docker build -f page/Dockerfile -t coolify-demo .
+docker run --rm -p 3000:3000 coolify-demo
+```
+
+Open `http://localhost:3000`. The page needs a secure context (HTTPS, or
+`localhost`).
+
+## CI and deployment
+
+`.github/workflows/image.yml` runs on each push to `main` (and by hand): it
+builds `dist/` on an arm64 runner, builds `page/Dockerfile` and pushes
+`ghcr.io/OWNER/REPO:latest` for `linux/amd64` and `linux/arm64`.
+
+To deploy with Coolify: add a Docker image resource with that image, set the
+port to `3000` and the domain (HTTPS). If the GHCR package is private, give
+Coolify registry credentials or make the package public.
+
+## Repository
+
+- `unkernel/` is a checkout of the unkernel source. It is in `.gitignore`.
+  CI checks out `UNKERNEL_COMMIT` there.
+- `build/` and `dist/` are build outputs, also in `.gitignore`.
