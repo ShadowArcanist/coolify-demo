@@ -1,0 +1,60 @@
+# Builds the demo (build.sh: the Coolify image for unkernel) and the web
+# server that serves it (page/Dockerfile: unkernel's page with that image),
+# then pushes the server as ghcr.io/OWNER/REPO:latest for linux/amd64 and
+# linux/arm64. Deploy that image with Coolify (port 3000, behind HTTPS).
+name: Image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image
+  cancel-in-progress: true
+
+jobs:
+  image:
+    # The guest is arm64: build.sh runs linux/arm64 containers natively here.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out unkernel at the pinned commit
+        run: |
+          . ./pins.sh
+          git init -q unkernel
+          git -C unkernel fetch -q --depth 1 https://github.com/pithings/unkernel.git "$UNKERNEL_COMMIT"
+          git -C unkernel checkout -q FETCH_HEAD
+
+      # Before setup-buildx-action: build.sh builds on local images
+      # (coolify-demo/base), which only the default docker builder sees.
+      - name: Build the Coolify image for unkernel
+        run: ./build.sh
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      # The page build runs on the build platform (JavaScript only) and the
+      # final stage has no RUN steps, so no emulation is needed for amd64.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: page/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.name.outputs.image }}:latest
