@@ -77,6 +77,28 @@ artisan db:seed --class=ProductionSeeder --force
 su-exec postgres psql -q -v ON_ERROR_STOP=1 -d coolify -c 'UPDATE instance_settings SET is_passkey_enabled = false'
 artisan optimize
 
+# PHP-FPM's compiled code in the image: opcache's file cache has one
+# directory per SAPI (the build's artisan runs filled the CLI's), so PHP-FPM
+# serves the visitor's first pages here, and the guest loads their compiled
+# scripts instead of compiling them (the slowest part of a first page on
+# the emulated CPU). Then no sessions of these requests stay behind.
+php-fpm84 -D
+nginx
+n=0
+until curl -s -o /dev/null http://127.0.0.1:8000/login; do
+	n=$((n + 1)); [ $n -lt 60 ] || { echo "setup: Coolify does not answer for the warm-up" >&2; exit 1; }
+	sleep 1
+done
+get() { curl -s -o /dev/null -w "warm-up: %{http_code} $1\n" "http://127.0.0.1:8000$1"; }
+get /login
+curl -s -o /dev/null -w "warm-up: %{http_code} POST /login\n" --data-urlencode "email=$email" \
+	--data-urlencode "password=$password" http://127.0.0.1:8000/login
+for page in / /onboarding /profile /projects /servers /settings; do get "$page"; done
+nginx -s quit
+pkill -o php-fpm84
+while pgrep php-fpm84 >/dev/null || pgrep nginx >/dev/null; do sleep 0.2; done
+su-exec postgres psql -q -v ON_ERROR_STOP=1 -d coolify -c 'DELETE FROM sessions'
+
 redis-cli shutdown nosave
 su-exec postgres psql -q -c 'CHECKPOINT'
 su-exec postgres pg_ctl -D "$pgdata" -w -m fast stop >/dev/null

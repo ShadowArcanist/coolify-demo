@@ -5,8 +5,10 @@
 
 1. Writes the distro header into the first 1024 bytes of IMAGE, which erofs
    leaves unused (the superblock is at 1024). Format: unkernel's
-   js/core/distro.ts. An image of at most 16 MiB is fetched whole; a larger
-   one gets prefetch 0 ("no hint"): the SDK reads it lazily, a range per miss.
+   js/core/distro.ts. prefetch is the whole image: the SDK fetches it in one
+   streaming GET, which the browser's HTTP cache keeps for the next visit.
+   A boot of Coolify reads nearly all of it anyway (lazily, that is hundreds
+   of range requests), and the image is not laid out for a smaller prefetch.
 2. Writes OUT_INDEX (distros.json) with one entry for IMAGE. "abi" and
    "base" come from RELEASE_INDEX, the distros.json of the unkernel release
    whose unkernel.wasm goes next to it.
@@ -19,7 +21,6 @@ import sys
 
 SB = 1024
 EROFS_MAGIC = 0xE0F5E1E2
-WHOLE_MAX = 16 << 20
 
 
 def main() -> None:
@@ -31,7 +32,7 @@ def main() -> None:
             sys.exit(f"{image}: not an erofs image")
         if any(head[:SB]):
             sys.exit(f"{image}: the first {SB} bytes are not empty")
-        prefetch = size if size <= WHOLE_MAX else 0
+        prefetch = size
         header = struct.pack(
             "<8sIIQQ32s64sQ",
             b"KWDISTRO", 1, 136, size, prefetch,

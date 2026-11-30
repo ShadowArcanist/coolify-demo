@@ -24,7 +24,9 @@ nginx)
 	exec nginx -g 'daemon off;'
 	;;
 horizon)
-	# The queue worker needs the database and Redis.
+	# Later than the others: its three PHP processes would take the CPU
+	# from the visitor's first page. Then it needs the database and Redis.
+	sleep 90
 	until pg_isready -q -h 127.0.0.1 && redis-cli ping >/dev/null 2>&1; do sleep 1; done
 	cd /var/www/html && exec su-exec www-data php artisan horizon
 	;;
