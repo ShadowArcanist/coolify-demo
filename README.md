@@ -41,10 +41,12 @@ Demo login: `demo@example.com` / `Coolify-Demo-1` (`image/rootfs/var/www/html/.e
 
 ## Open Coolify on the page
 
-After the boot, press **⌘J** then **p** (Ctrl-A then p on other systems), or
-type `open http://localhost:8000` in the terminal. The page's Browser window
+The page opens Coolify's login by itself once the guest's port 8000 answers
+(`page/patches/open-coolify.patch`). To open it again, press **⌘J** then **p**
+(Ctrl-A then p on other systems). The page's Browser window
 shows the guest's port 8000 under `/vm/<id>/8000/`, through a service worker.
-The first request takes about 15 s (PHP compiles Coolify on the emulated CPU).
+Passkeys are off in the seeded database: their relying party would be the
+page's domain, which the guest does not know.
 
 Two things in the guest's nginx (`image/rootfs/etc/nginx/`) make Coolify work
 there:
@@ -68,7 +70,11 @@ curl -I http://localhost:18000/login
 ## The web server
 
 `page/Dockerfile` builds unkernel's page (`web/` of `UNKERNEL_COMMIT`) with
-the files in `dist/`, and runs the page's own Node server on port 3000. The
+the files in `dist/`, and runs the page's own Node server on port 3000. It
+applies `page/patches/*.patch` to the page first:
+
+- `open-coolify.patch`: when the guest's port 8000 answers, the page opens
+  Coolify's login in its Browser window. The
 server sends the cross-origin isolation headers that the page needs and
 answers Range requests: the guest reads `coolify.erofs` on demand, not all at
 once.
