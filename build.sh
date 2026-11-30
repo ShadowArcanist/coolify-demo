@@ -86,7 +86,7 @@ image() {
 	rm -f "$build/$name.erofs"
 	cid=$(docker create --platform "$platform" "$rootfs_tag" /bin/true)
 	docker export "$cid" |
-		docker run -i --rm --platform "$platform" -v "$build:/out" -e ID="$id" -e NAME="$name" "$tools_tag" sh -euc '
+		docker run -i --rm --platform "$platform" -v "$build:/out" -e ID="$id" -e NAME="$name" -e OWNER="$(id -u):$(id -g)" "$tools_tag" sh -euc '
 		mkdir /r
 		tar --numeric-owner -xpf - -C /r
 		# Files that Docker adds or replaces in every container.
@@ -98,7 +98,9 @@ image() {
 		echo "$NAME" > /r/usr/lib/kw-distro
 		echo "$ID" > /r/usr/lib/kw-image
 		mkfs.erofs --quiet -L kwroot -zzstd,level=15 -C131072 -Efragments /out/$NAME.erofs.tmp /r
-		fsck.erofs /out/$NAME.erofs.tmp >/dev/null'
+		fsck.erofs /out/$NAME.erofs.tmp >/dev/null
+		# The container runs as root: give the file to the user who runs build.sh.
+		chown "$OWNER" /out/$NAME.erofs.tmp'
 	docker rm "$cid" >/dev/null
 	mv "$build/$name.erofs.tmp" "$build/$name.erofs"
 	python3 "$here/tools/kwdistro.py" "$build/$name.erofs" "$name" "$id" "$dl/distros.json" "$build/distros.json"
