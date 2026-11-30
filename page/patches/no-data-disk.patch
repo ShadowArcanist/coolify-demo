@@ -1,0 +1,22 @@
+diff --git a/web/src/config.ts b/web/src/config.ts
+index 55a8ed4..1b6db7d 100644
+--- a/web/src/config.ts
++++ b/web/src/config.ts
+@@ -51,7 +51,7 @@
+ //   ?verbose=1                         write every kernel message to the terminal, in gray
+ //                                      (default: kernel messages go to the Kernel log tab, and
+ //                                      during boot the newest one shows on the transient line)
+-//   ?data=0                            no data disk. By default (when IndexedDB exists) the data
++//   ?data=1                            the data disk (Coolify demo: off by default). With it (when IndexedDB exists) the data
+ //                                      disk, an ext4 fs labelled kwdata, is attached as /dev/wda
+ //                                      and kept in OPFS in worker mode, else in IndexedDB
+ //                                      (?datastore=; data.ts); the guest's root is an
+@@ -769,7 +769,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
+ 		sound: params.get("sound") !== "0",
+ 		mic: params.get("mic") !== "0" && params.get("sound") !== "0",
+ 		cam: params.get("cam") !== "0",
+-		data: params.get("data") !== "0",
++		data: params.get("data") === "1", // Coolify demo: no data disk unless ?data=1
+ 		dataSizeGiB: dataSizeParam(params.get("datasize")),
+ 		datastore: store.datastore,
+ 		datastoreWhy: store.why,

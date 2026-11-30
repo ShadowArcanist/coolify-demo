@@ -1,8 +1,8 @@
 diff --git a/web/src/preview.ts b/web/src/preview.ts
-index c519349..60c4bb5 100644
+index c519349..056d04f 100644
 --- a/web/src/preview.ts
 +++ b/web/src/preview.ts
-@@ -83,6 +83,26 @@ export function attachPreview(handle: GuestFetcher | null): void {
+@@ -83,6 +83,31 @@ export function attachPreview(handle: GuestFetcher | null): void {
  		sw.catch((e: Error) => console.warn(`[preview] the service worker failed: ${e.message}`));
  	}
  	attached();
@@ -25,7 +25,12 @@ index c519349..60c4bb5 100644
 +		} catch { /* not listening yet */ }
 +		await new Promise((r) => setTimeout(r, 2000));
 +	}
++	// A window restored from the last visit may be on /login already, with the
++	// error page it got before the service worker ran: load it again.
++	const b = browserNav(PREVIEW_WIN);
++	const again = b?.here.port === 8000 && b.here.path === "/login";
 +	openPreview(8000, "/login");
++	if (again) browserReload(PREVIEW_WIN);
  }
  
  /** Resolves once previews can load: the kernel runs and the service worker is active. */
