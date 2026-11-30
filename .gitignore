@@ -1,0 +1,6 @@
+# unkernel source checkout (upstream repo, not part of this project)
+/unkernel/
+
+# Build outputs (build.sh)
+/build/
+/dist/
