@@ -48,14 +48,20 @@ shows the guest's port 8000 under `/vm/<id>/8000/`, through a service worker.
 Passkeys are off in the seeded database: their relying party would be the
 page's domain, which the guest does not know.
 
-Two things in the guest's nginx (`image/rootfs/etc/nginx/`) make Coolify work
-there:
+Three things in the guest's nginx (`image/rootfs/etc/nginx/`) make Coolify
+work there:
 
 - PHP always gets the Host `localhost:8000`, and `sub_filter` makes Coolify's
   absolute URLs root-relative, which the service worker relays to the guest.
 - The service worker cannot set browser cookies, so nginx keeps Coolify's
   cookies itself (`coolify-demo/jar.js`, njs). Each guest serves one visitor,
   so one cookie jar is correct.
+- Root-relative links and forms (`action="/login"`) would leave the
+  `/vm/<id>/8000/` prefix and reach the page's server (a form's POST body is
+  lost). nginx adds `/usr/share/coolify-demo/preview.js` to each HTML page,
+  which keeps link clicks, form submits and history entries under the prefix.
+
+The login form comes filled in with the demo login (`image/setup.sh`).
 
 ## Test with the unkernel CLI
 
@@ -74,7 +80,12 @@ the files in `dist/`, and runs the page's own Node server on port 3000. It
 applies `page/patches/*.patch` to the page first:
 
 - `open-coolify.patch`: when the guest's port 8000 answers, the page opens
-  Coolify's login in its Browser window. The
+  Coolify's login in its Browser window (and loads it again when a window
+  restored from the last visit is on it already).
+- `no-data-disk.patch`: no data disk unless `?data=1`. The root's changes stay
+  in memory, so each visit starts from the seeded image. With a data disk, the
+  changes of an older image (PostgreSQL's files among them) would stay on top
+  of a newer one and break its database. The
 server sends the cross-origin isolation headers that the page needs and
 answers Range requests: the guest reads `coolify.erofs` on demand, not all at
 once.
