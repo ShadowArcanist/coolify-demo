@@ -52,6 +52,9 @@ EOF
 artisan() { (cd "$app" && su-exec www-data php artisan "$@"); }
 artisan migrate --force
 artisan db:seed --class=ProductionSeeder --force
+# No passkeys: their relying party is the page's domain, which the guest
+# does not know (the browser rejects "localhost" there).
+su-exec postgres psql -q -v ON_ERROR_STOP=1 -d coolify -c 'UPDATE instance_settings SET is_passkey_enabled = false'
 artisan optimize
 
 redis-cli shutdown nosave

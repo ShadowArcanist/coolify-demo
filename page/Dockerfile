@@ -14,6 +14,9 @@
 FROM --platform=$BUILDPLATFORM airoflare/aube:2.6.1-alpine@sha256:e6c0768548a83d646f96437b17a9852a796bd0067adbf4d18f985d731bcee14a AS page
 WORKDIR /src
 COPY unkernel/ ./
+# The demo's changes to the page (page/patches/*.patch, from unkernel's root).
+COPY page/patches/ /patches/
+RUN apk add --no-cache patch && for p in /patches/*.patch; do patch -p1 --no-backup-if-mismatch < "$p"; done
 RUN aube install --frozen-lockfile
 COPY dist/ /dist/
 # KW_KERNEL and KW_DISTROS: build the page with these files (copied into

@@ -1,0 +1,31 @@
+diff --git a/web/src/preview.ts b/web/src/preview.ts
+index c519349..60c4bb5 100644
+--- a/web/src/preview.ts
++++ b/web/src/preview.ts
+@@ -83,6 +83,26 @@ export function attachPreview(handle: GuestFetcher | null): void {
+ 		sw.catch((e: Error) => console.warn(`[preview] the service worker failed: ${e.message}`));
+ 	}
+ 	attached();
++	void openCoolify(handle);
++}
++
++/**
++ * Coolify demo: open Coolify (the guest's port 8000) in the Browser window
++ * once it answers. The first request also warms up PHP, which takes about
++ * 15 s on the emulated CPU, so the window opens on a ready page.
++ */
++async function openCoolify(handle: GuestFetcher): Promise<void> {
++	try { await previewReady(); } catch { return; }
++	for (;;) {
++		if (vm !== handle) return;
++		try {
++			const res = await handle.fetch("http://localhost:8000/login", { redirect: "manual" });
++			await res.body?.cancel();
++			if (res.status < 500) break;
++		} catch { /* not listening yet */ }
++		await new Promise((r) => setTimeout(r, 2000));
++	}
++	openPreview(8000, "/login");
+ }
+ 
+ /** Resolves once previews can load: the kernel runs and the service worker is active. */
