@@ -1,0 +1,8 @@
+# page/Dockerfile needs only unkernel/ (source, without build outputs) and dist/.
+.git
+build
+unkernel/.git
+unkernel/vendor
+unkernel/**/node_modules
+unkernel/web/.output
+unkernel/web/kernel
