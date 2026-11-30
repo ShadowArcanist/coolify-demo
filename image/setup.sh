@@ -34,6 +34,17 @@ sed -i "s|^APP_KEY=.*|APP_KEY=$key|" "$app/.env"
 chown www-data:www-data "$app/.env"
 chmod 640 "$app/.env"
 
+# The login form comes filled in with the demo's login, as in Coolify's dev
+# mode (its @env('local') block, made unconditional, with the .env values).
+login=$app/resources/views/auth/login.blade.php
+email=$(sed -n 's/^ROOT_USER_EMAIL=//p' "$app/.env")
+password=$(sed -n 's/^ROOT_USER_PASSWORD=//p' "$app/.env")
+[ "$(grep -c "@env('local')" "$login")" = 1 ] && [ "$(grep -c '@endenv' "$login")" = 1 ] &&
+	[ "$(grep -c 'value="test@example.com"' "$login")" = 1 ] && [ "$(grep -c 'value="password"' "$login")" = 1 ] ||
+	{ echo "setup: $login is not as expected (changed upstream?)" >&2; exit 1; }
+sed -i -e "s/@env('local')/@if (true)/" -e 's/@endenv/@endif/' \
+	-e "s/value=\"test@example.com\"/value=\"$email\"/" -e "s/value=\"password\"/value=\"$password\"/" "$login"
+
 # --- database -------------------------------------------------------------------
 # 1 MiB WAL segments (default 16 MiB): the data directory is part of the image.
 install -d -m 700 -o postgres -g postgres "$pgdata"
