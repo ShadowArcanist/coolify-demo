@@ -16,7 +16,7 @@ FROM ${BASE}
 # images) owns the app; the group is in the base already.
 RUN /etc/kw-apk-enable && \
     apk add --no-cache \
-        nginx postgresql17 redis su-exec openssh-client-default \
+        nginx nginx-mod-http-js postgresql17 redis su-exec openssh-client-default \
         php84 php84-fpm php84-opcache php84-ctype php84-curl php84-dom php84-fileinfo \
         php84-iconv php84-mbstring php84-openssl php84-pcntl php84-pdo php84-pdo_pgsql \
         php84-posix php84-session php84-simplexml php84-sodium php84-tokenizer php84-xml \
