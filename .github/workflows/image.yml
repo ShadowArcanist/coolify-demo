@@ -1,7 +1,13 @@
-# Builds the demo (build.sh: the Coolify image for unkernel) and the web
-# server that serves it (page/Dockerfile: unkernel's page with that image),
-# then pushes the server as ghcr.io/OWNER/REPO:latest for linux/amd64 and
-# linux/arm64. Deploy that image with Coolify (port 3000, behind HTTPS).
+# Builds the demo and pushes its web server as ghcr.io/OWNER/REPO:latest
+# for linux/amd64 and linux/arm64. Deploy that image with Coolify (port
+# 3000, behind HTTPS).
+#
+#   dist    build.sh on an arm64 runner (the guest is arm64): dist/, kept in
+#           the Actions cache by the hash of its inputs, so an unchanged
+#           image is not built again
+#   image   page/Dockerfile on a native runner per platform (no emulation),
+#           with a BuildKit cache per platform; pushed by digest only
+#   merge   one manifest list of both digests, tagged :latest
 name: Image
 
 on:
@@ -11,17 +17,59 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: image
   cancel-in-progress: true
 
 jobs:
-  image:
-    # The guest is arm64: build.sh runs linux/arm64 containers natively here.
+  dist:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Restore dist/
+        id: dist
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist
+          key: dist-${{ hashFiles('pins.sh', 'build.sh', 'image/**', 'tools/**') }}
+
+      # The unkernel release files, by pins.sh only.
+      - name: Restore downloads
+        if: steps.dist.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dl
+          key: dl-${{ hashFiles('pins.sh') }}
+
+      - name: Build dist/
+        if: steps.dist.outputs.cache-hit != 'true'
+        run: ./build.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+
+  image:
+    needs: dist
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -32,10 +80,18 @@ jobs:
           git -C unkernel fetch -q --depth 1 https://github.com/pithings/unkernel.git "$UNKERNEL_COMMIT"
           git -C unkernel checkout -q FETCH_HEAD
 
-      # Before setup-buildx-action: build.sh builds on local images
-      # (coolify-demo/base), which only the default docker builder sees.
-      - name: Build the Coolify image for unkernel
-        run: ./build.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Names
+        id: names
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "arch=${PLATFORM#linux/}" >> "$GITHUB_OUTPUT"
+        env:
+          PLATFORM: ${{ matrix.platform }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -45,16 +101,58 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Image name
-        id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
-      # The page build runs on the build platform (JavaScript only) and the
-      # final stage has no RUN steps, so no emulation is needed for amd64.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: page/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.name.outputs.image }}:latest
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.names.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=page-${{ steps.names.outputs.arch }}
+          cache-to: type=gha,mode=max,scope=page-${{ steps.names.outputs.arch }}
+
+      - name: Save the digest
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ steps.names.outputs.arch }}
+          path: digests/*
+          retention-days: 1
+          if-no-files-found: error
+
+  merge:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag both digests as :latest
+        working-directory: digests
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          refs=()
+          for digest in *; do refs+=("$image@sha256:$digest"); done
+          docker buildx imagetools create -t "$image:latest" "${refs[@]}"
+          docker buildx imagetools inspect "$image:latest"
