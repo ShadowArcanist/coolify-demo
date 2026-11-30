@@ -39,6 +39,22 @@ logs are in `/var/log/coolify-demo/`.
 
 Demo login: `demo@example.com` / `Coolify-Demo-1` (`image/rootfs/var/www/html/.env`).
 
+## Open Coolify on the page
+
+After the boot, press **⌘J** then **p** (Ctrl-A then p on other systems), or
+type `open http://localhost:8000` in the terminal. The page's Browser window
+shows the guest's port 8000 under `/vm/<id>/8000/`, through a service worker.
+The first request takes about 15 s (PHP compiles Coolify on the emulated CPU).
+
+Two things in the guest's nginx (`image/rootfs/etc/nginx/`) make Coolify work
+there:
+
+- PHP always gets the Host `localhost:8000`, and `sub_filter` makes Coolify's
+  absolute URLs root-relative, which the service worker relays to the guest.
+- The service worker cannot set browser cookies, so nginx keeps Coolify's
+  cookies itself (`coolify-demo/jar.js`, njs). Each guest serves one visitor,
+  so one cookie jar is correct.
+
 ## Test with the unkernel CLI
 
 Needs the unkernel source in `./unkernel` (see below):
