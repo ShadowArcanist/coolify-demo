@@ -45,6 +45,15 @@ password=$(sed -n 's/^ROOT_USER_PASSWORD=//p' "$app/.env")
 sed -i -e "s/@env('local')/@if (true)/" -e 's/@endenv/@endif/' \
 	-e "s/value=\"test@example.com\"/value=\"$email\"/" -e "s/value=\"password\"/value=\"$password\"/" "$login"
 
+# No CSRF check: only the visitor's own page reaches this guest (through its
+# service worker), so no other site can send it requests. The check would
+# only fail when two first requests make two sessions at once (the nginx
+# cookie jar keeps one of them).
+csrf=$app/app/Http/Middleware/VerifyCsrfToken.php
+[ "$(grep -c "        'webhooks/\*',$" "$csrf")" = 1 ] ||
+	{ echo "setup: $csrf is not as expected (changed upstream?)" >&2; exit 1; }
+sed -i "s|^        'webhooks/\*',$|        'webhooks/*',\n        '*', // Coolify demo: no CSRF check (image/setup.sh)|" "$csrf"
+
 # --- database -------------------------------------------------------------------
 # 1 MiB WAL segments (default 16 MiB): the data directory is part of the image.
 install -d -m 700 -o postgres -g postgres "$pgdata"
