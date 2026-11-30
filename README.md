@@ -70,9 +70,14 @@ Open `http://localhost:3000`. The page needs a secure context (HTTPS, or
 
 ## CI and deployment
 
-`.github/workflows/image.yml` runs on each push to `main` (and by hand): it
-builds `dist/` on an arm64 runner, builds `page/Dockerfile` and pushes
-`ghcr.io/OWNER/REPO:latest` for `linux/amd64` and `linux/arm64`.
+`.github/workflows/image.yml` runs on each push to `main` (and by hand) and
+pushes `ghcr.io/OWNER/REPO:latest` for `linux/amd64` and `linux/arm64`:
+
+| Job | What it does |
+| --- | --- |
+| `dist` | Runs `build.sh` on an arm64 runner. `dist/` is cached by the hash of `pins.sh`, `build.sh`, `image/` and `tools/`: when they do not change, the job only restores it |
+| `image` | Builds `page/Dockerfile` on a native runner per platform (`ubuntu-24.04`, `ubuntu-24.04-arm`), with a BuildKit cache per platform, and pushes it by digest |
+| `merge` | Joins the two digests into one manifest list, tagged `:latest` |
 
 To deploy with Coolify: add a Docker image resource with that image, set the
 port to `3000` and the domain (HTTPS). If the GHCR package is private, give
